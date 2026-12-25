@@ -8,15 +8,36 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { DEFAULT_EXPENSE_CATEGORY, DEFAULT_RATES } from '../domain/constants'
+import {
+  DEFAULT_EXPENSE_CATEGORY,
+  DEFAULT_MACHINE_NAME,
+  DEFAULT_RATES,
+} from '../domain/constants'
 import { clientKey, defaultSettings, mergeSettings, normalizeWorkStatus } from '../domain/calc'
 import type { AppData, AppSettings, BackupFile, Expense, Withdrawal, Work, WorkStatus } from '../domain/types'
 import { db } from './db'
+import { NOTEBOOK_SEED_MARKER, buildNotebookSeed } from './notebookSeed'
 
 const SETTINGS_KEY = 'app'
 
 function emptyData(): AppData {
   return { works: [], expenses: [], withdrawals: [], settings: defaultSettings() }
+}
+
+function hasSeedMarker(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(NOTEBOOK_SEED_MARKER) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markSeedApplied(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(NOTEBOOK_SEED_MARKER, '1')
+  } catch {
+    // Si el navegador no permite localStorage, la marca es solo una ayuda contra resembrados.
+  }
 }
 
 function upsert<T extends { id: string }>(items: T[], item: T): T[] {
@@ -39,6 +60,7 @@ type AppContextValue = {
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>
   restoreBackup: (backup: BackupFile) => Promise<void>
   clearAllData: () => Promise<void>
+  loadNotebookSeed: () => Promise<{ worksAdded: number; expensesAdded: number }>
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
@@ -64,6 +86,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
           db.withdrawals.toArray(),
           db.settings.get(SETTINGS_KEY),
         ])
+        if (cancelled) return
+        const dbIsEmpty =
+          works.length === 0 &&
+          expenses.length === 0 &&
+          withdrawals.length === 0 &&
+          settingsRecord === undefined
+        if (dbIsEmpty && !hasSeedMarker()) {
+          try {
+            const seed = buildNotebookSeed()
+            await db.transaction('rw', db.works, db.expenses, db.settings, async () => {
+              await db.works.bulkPut(seed.works)
+              await db.expenses.bulkPut(seed.expenses)
+              await db.settings.put({ key: SETTINGS_KEY, value: seed.settings })
+            })
+            markSeedApplied()
+            if (!cancelled) {
+              apply({
+                works: seed.works,
+                expenses: seed.expenses,
+                withdrawals: [],
+                settings: seed.settings,
+              })
+            }
+            return
+          } catch (seedError) {
+            // Si falla la carga inicial del cuaderno, la app sigue disponible vacía.
+            console.error(seedError)
+          }
+        }
         if (cancelled) return
         apply({
           works: works.map(normalizeWorkStatus),
@@ -213,6 +264,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (backup.withdrawals.length) await db.withdrawals.bulkPut(backup.withdrawals)
         await db.settings.put({ key: SETTINGS_KEY, value: settings })
       })
+      markSeedApplied()
       apply({
         works: backup.works.map(normalizeWorkStatus),
         expenses: backup.expenses,
@@ -238,8 +290,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await db.withdrawals.clear()
       await db.settings.put({ key: SETTINGS_KEY, value: nextSettings })
     })
+    markSeedApplied()
     apply({ works: [], expenses: [], withdrawals: [], settings: nextSettings })
   }, [apply])
+
+  const loadNotebookSeed = useCallback(
+    async () => {
+      const seed = buildNotebookSeed()
+      const current = dataRef.current
+      const workIds = new Set(current.works.map((work) => work.id))
+      const expenseIds = new Set(current.expenses.map((expense) => expense.id))
+      const newWorks = seed.works.filter((work) => !workIds.has(work.id))
+      const newExpenses = seed.expenses.filter((expense) => !expenseIds.has(expense.id))
+
+      if (newWorks.length === 0 && newExpenses.length === 0) {
+        markSeedApplied()
+        return { worksAdded: 0, expensesAdded: 0 }
+      }
+
+      const settings: AppSettings = {
+        ...current.settings,
+        machineName:
+          !current.settings.machineName.trim() || current.settings.machineName === DEFAULT_MACHINE_NAME
+            ? seed.settings.machineName
+            : current.settings.machineName,
+        clientRates: { ...seed.settings.clientRates, ...current.settings.clientRates },
+      }
+      await db.transaction('rw', db.works, db.expenses, db.settings, async () => {
+        if (newWorks.length) await db.works.bulkPut(newWorks)
+        if (newExpenses.length) await db.expenses.bulkPut(newExpenses)
+        await db.settings.put({ key: SETTINGS_KEY, value: settings })
+      })
+      markSeedApplied()
+      const latest = dataRef.current
+      apply({
+        ...latest,
+        works: [...latest.works, ...newWorks],
+        expenses: [...latest.expenses, ...newExpenses],
+        settings,
+      })
+      return { worksAdded: newWorks.length, expensesAdded: newExpenses.length }
+    },
+    [apply],
+  )
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -256,6 +349,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateSettings,
       restoreBackup,
       clearAllData,
+      loadNotebookSeed,
     }),
     [
       ready,
@@ -271,6 +365,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateSettings,
       restoreBackup,
       clearAllData,
+      loadNotebookSeed,
     ],
   )
 

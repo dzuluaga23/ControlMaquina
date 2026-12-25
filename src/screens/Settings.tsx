@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
+  BookOpen,
   ChevronLeft,
   Download,
   FileSpreadsheet,
@@ -21,7 +22,7 @@ import { useToast } from '../components/toast'
 import { Button, MoneyInput, Sheet } from '../components/ui'
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
-  const { data, updateSettings, restoreBackup, clearAllData } = useApp()
+  const { data, updateSettings, restoreBackup, clearAllData, loadNotebookSeed } = useApp()
   const { settings, works, expenses, withdrawals } = data
   const { showToast } = useToast()
 
@@ -37,6 +38,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [seedBusy, setSeedBusy] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -171,6 +173,24 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
     }
   }
 
+  const handleLoadNotebook = async () => {
+    if (seedBusy) return
+    setSeedBusy(true)
+    try {
+      const added = await loadNotebookSeed()
+      if (added.worksAdded || added.expensesAdded) {
+        showToast(`Cuaderno agregado: ${added.worksAdded} trabajos y ${added.expensesAdded} gastos`)
+      } else {
+        showToast('Los registros del cuaderno ya estaban cargados')
+      }
+    } catch (error) {
+      console.error(error)
+      showToast('No se pudieron cargar los registros del cuaderno', 'error')
+    } finally {
+      setSeedBusy(false)
+    }
+  }
+
   const hasAnyData = works.length + expenses.length + withdrawals.length > 0
   const pendingTimestamp = pendingRestore ? Date.parse(pendingRestore.exportedAt) : NaN
 
@@ -296,6 +316,31 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
             recuperar la app.
           </p>
         </div>
+      </section>
+
+      <section className="card space-y-3 p-4">
+        <div>
+          <h2 className="text-[15px] font-semibold">Registros del cuaderno (Máquina 3)</h2>
+          <p className="mt-1 text-[12px] leading-relaxed text-muted">
+            Se transcribieron 54 trabajos (05/10/2026 a 12/12/2026) y 18 gastos de las fotos del
+            cuaderno. En un dispositivo nuevo se cargan solos la primera vez; si ya tienes datos,
+            este botón agrega los que falten sin borrar ni duplicar los existentes.
+          </p>
+          <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+            Supuestos: tarifa de $130.000/h (la libreta solo anota horas), trabajos pendientes de
+            cobro y fechas estimadas en los gastos que no tenían fecha. Todo se puede editar en la
+            app.
+          </p>
+        </div>
+        <Button
+          variant="soft"
+          className="w-full"
+          disabled={seedBusy}
+          onClick={() => void handleLoadNotebook()}
+        >
+          {seedBusy ? <Loader2 size={16} className="animate-spin" /> : <BookOpen size={16} />}
+          {seedBusy ? 'Cargando…' : 'Cargar registros del cuaderno'}
+        </Button>
       </section>
 
       <section className="card space-y-3 p-4">

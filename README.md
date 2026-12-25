@@ -41,6 +41,29 @@ y separa los **gastos** de los **retiros o pagos**.
   borres los datos del navegador.
 - **Sin internet**: la app queda instalada y funciona sin conexión.
 
+## Registros del cuaderno «Máquina 3»
+
+La app incluye los datos transcritos de las fotos del cuaderno: **54 trabajos** (semanas del
+05/10/2026 al 12/12/2026) y **18 gastos** (incluidos los pagos al operador de las semanas 1 a 6).
+
+- **Carga automática**: en un dispositivo sin datos y sin haber cargado antes el cuaderno, los
+  registros se cargan solos al abrir la app por primera vez. Si después borras todos los datos,
+  no se vuelven a cargar solos.
+- **Carga manual**: en **Ajustes → Registros del cuaderno (Máquina 3)** está el botón
+  **Cargar registros del cuaderno**. Agrega solo los registros que falten, sin borrar ni duplicar
+  los que ya tengas (útil si ya usabas la app o si restauraste un respaldo anterior).
+- **Supuestos** (todo se puede editar después en la app):
+  - Tarifa de **$130.000/h** en todos los trabajos, porque la libreta solo anota las horas.
+  - Todos los trabajos quedan **Pendientes** de cobro; no se registraron retiros.
+  - Las horas se calculan con los odómetros; el único cambio respecto a la libreta es el
+    07/10/2026 (`144,5 → 151,1` = 6,6 h frente a 6,7 h anotadas), con nota en el trabajo.
+  - La libreta de gastos no trae fechas: se estimaron según el calendario de las semanas del
+    operador y el periodo del cuaderno. Son fechas editables.
+  - Se normalizaron nombres de clientes (sin el prefijo «T.» y unificando variantes como
+    «Calles con Danilo» o «Ingeniero Mauricio»).
+- **Totales iniciales**: ingresos **$51.376.000**, gastos **$10.838.956**, retiros **$0**,
+  capital **$40.537.044** y **395,2 h** trabajadas.
+
 ## Dónde están los datos
 
 Todo se guarda **solo en tu dispositivo** (IndexedDB del navegador), sin cuentas, sin servidor y
@@ -51,7 +74,8 @@ cuando llevas 7 días sin respaldar (o si nunca lo has hecho). El respaldo `.jso
 que permite recuperar todo; el Excel es para revisar, imprimir o compartir.
 
 > Si borras los datos del navegador, desinstalas la app o cambias de teléfono sin tener un
-> respaldo, los datos no se pueden recuperar.
+> respaldo, los datos no se pueden recuperar (solo se recargan los registros base del cuaderno
+> «Máquina 3» como en un primer uso).
 
 ## Instalarla en el celular
 

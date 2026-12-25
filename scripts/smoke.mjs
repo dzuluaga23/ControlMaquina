@@ -22,6 +22,17 @@ const today = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 }).format(new Date())
 
+// La app siembra el cuaderno «Máquina 3» solo en un dispositivo sin datos ni marca previa.
+const NOTEBOOK_MARKER = 'mi-maquina:cuaderno-maquina-3-v1'
+const NOTEBOOK = {
+  works: 54,
+  expenses: 18,
+  hours: '395,2 h',
+  income: 51376000,
+  expensesTotal: 10838956,
+  balance: 40537044,
+}
+
 const assert = (condition, message) => {
   if (!condition) throw new Error(message)
 }
@@ -86,6 +97,15 @@ const context = await browser.newContext({
   acceptDownloads: true,
 })
 const page = await context.newPage()
+// El flujo principal parte de datos vacíos: marcamos el cuaderno como ya aplicado
+// para que el auto-sembrado no interfiera con los datos fijos de las pruebas.
+await context.addInitScript((marker) => {
+  try {
+    window.localStorage.setItem(marker, '1')
+  } catch {
+    // sin localStorage
+  }
+}, NOTEBOOK_MARKER)
 const errors = []
 const watch = (target) => {
   target.on('console', (message) => {
@@ -252,6 +272,103 @@ async function extractPdfText(path) {
 }
 
 // ---------------------------------------------------------------------------
+await step('primer uso: carga automática del cuaderno Máquina 3, sin resembrar ni duplicar', async () => {
+  const seedContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    locale: 'es-CO',
+    timezoneId: 'America/Bogota',
+  })
+  const seedPage = await seedContext.newPage()
+  watch(seedPage)
+  const seedText = async () => clean(await seedPage.locator('body').innerText())
+  const seedCapital = async () =>
+    clean(
+      await seedPage
+        .locator('section')
+        .filter({ hasText: 'Capital de la máquina' })
+        .locator('p.num')
+        .first()
+        .innerText(),
+    )
+  const seedNav = async (name) => {
+    await seedPage.locator('nav').getByRole('button', { name, exact: true }).click()
+    await seedPage.waitForTimeout(150)
+  }
+  const seedToast = async (text) => {
+    await seedPage.getByRole('status').filter({ hasText: text }).waitFor({ timeout: 6000 })
+  }
+  const expectSeedHome = async (label) => {
+    assert((await seedCapital()) === cop(NOTEBOOK.balance), `${label}: capital incorrecto`)
+    const text = await seedText()
+    assert(text.includes('MÁQUINA 3'), `${label}: no aparece Máquina 3`)
+    assert(text.includes(cop(NOTEBOOK.income)), `${label}: faltan ingresos`)
+    assert(text.includes(cop(NOTEBOOK.expensesTotal)), `${label}: faltan gastos`)
+    assert(text.includes(NOTEBOOK.hours), `${label}: faltan horas`)
+  }
+
+  await seedPage.goto(BASE, { waitUntil: 'networkidle' })
+  await seedPage.getByText('Capital de la máquina').waitFor({ timeout: 15000 })
+  await expectSeedHome('Auto-carga')
+  let text = await seedText()
+  assert(text.includes('54 trabajos pendientes'), 'El cuaderno debe iniciar con 54 trabajos pendientes')
+  assert(text.includes('Calles con Danilo'), 'No aparecen los clientes del cuaderno en Inicio')
+  await seedPage.screenshot({ path: join(SHOTS, '00-cuaderno-inicio.png'), fullPage: true })
+
+  await seedNav('Trabajos')
+  text = await seedText()
+  assert(text.includes('54 trabajos · 395,2 h'), 'Resumen de trabajos del cuaderno incorrecto')
+  assert(text.includes('Por cobrar · 54 pendientes'), 'Los 54 trabajos deben quedar pendientes')
+  await seedNav('Gastos')
+  text = await seedText()
+  assert(text.includes('18 gastos'), 'No se muestran los 18 gastos del cuaderno')
+  assert(text.includes(cop(NOTEBOOK.expensesTotal)), 'Total de gastos del cuaderno incorrecto')
+  for (const expected of ['Operador Semana 1', 'Tanqueada 3', 'Juan Diego ACPM', 'Cambio de Aceite']) {
+    assert(text.includes(expected), `Gastos del cuaderno: falta "${expected}"`)
+  }
+  await seedPage.screenshot({ path: join(SHOTS, '00-cuaderno-gastos.png'), fullPage: true })
+
+  // Recargar no duplica los registros sembrados.
+  await seedNav('Inicio')
+  await seedPage.reload({ waitUntil: 'networkidle' })
+  await seedPage.getByText('Capital de la máquina').waitFor({ timeout: 15000 })
+  await expectSeedHome('Tras recargar')
+  assert((await seedText()).includes('54 trabajos pendientes'), 'Tras recargar cambió la cantidad de pendientes')
+
+  // Borrar todo deja el dispositivo vacío y no vuelve a sembrar al recargar.
+  await seedPage.getByRole('button', { name: 'Ajustes' }).click()
+  await seedPage.getByRole('button', { name: 'Borrar todos los datos' }).click()
+  await seedPage.getByRole('button', { name: 'Sí, borrar todo' }).click()
+  await seedToast('Datos eliminados')
+  await seedPage.getByRole('button', { name: 'Volver' }).click()
+  await seedPage.getByText('Capital de la máquina').waitFor()
+  assert((await seedCapital()) === cop(0), 'Tras borrar, el capital no quedó en cero')
+  await seedPage.reload({ waitUntil: 'networkidle' })
+  await seedPage.getByText('Capital de la máquina').waitFor({ timeout: 15000 })
+  assert((await seedCapital()) === cop(0), 'Tras recargar, el cuaderno se resembró')
+  assert(
+    (await seedText()).includes('Cuando registres tu primer trabajo aparecerá aquí'),
+    'Tras borrar y recargar, Inicio no está vacío',
+  )
+
+  // El botón de Ajustes vuelve a cargar el cuaderno sin duplicarlo.
+  await seedPage.getByRole('button', { name: 'Ajustes' }).click()
+  await seedPage.getByRole('button', { name: 'Cargar registros del cuaderno' }).click()
+  await seedToast('Cuaderno agregado: 54 trabajos y 18 gastos')
+  await seedPage.screenshot({ path: join(SHOTS, '00-cuaderno-ajustes.png'), fullPage: true })
+  await seedPage.getByRole('button', { name: 'Volver' }).click()
+  await seedPage.getByText('Capital de la máquina').waitFor()
+  await expectSeedHome('Carga manual')
+  await seedPage.getByRole('button', { name: 'Ajustes' }).click()
+  await seedPage.getByRole('button', { name: 'Cargar registros del cuaderno' }).click()
+  await seedToast('Los registros del cuaderno ya estaban cargados')
+  await seedPage.getByRole('button', { name: 'Volver' }).click()
+  await seedPage.getByText('Capital de la máquina').waitFor()
+  await expectSeedHome('Segunda carga manual')
+  assert((await seedText()).includes('54 trabajos pendientes'), 'La carga manual duplicó los trabajos')
+  await seedContext.close()
+})
+
 await step('carga inicial vacía y manifest PWA', async () => {
   const manifestRes = await fetch(new URL('manifest.webmanifest', BASE))
   assert(manifestRes.ok, `No se pudo leer el manifest (${manifestRes.status})`)
