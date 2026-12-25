@@ -1,0 +1,28 @@
+# Dependencias
+node_modules/
+
+# Build y PWA
+dist/
+dev-dist/
+*.local
+
+# Pruebas visuales
+shots/
+shots-*/
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Datos personales
+*.xlsx
+*.csv
+*.json
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/**/*.json
+
+# Logs
+*.log
+npm-debug.log*

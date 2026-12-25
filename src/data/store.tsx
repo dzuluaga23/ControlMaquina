@@ -1,0 +1,263 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { DEFAULT_EXPENSE_CATEGORY, DEFAULT_RATES } from '../domain/constants'
+import { clientKey, defaultSettings, mergeSettings } from '../domain/calc'
+import type { AppData, AppSettings, BackupFile, Expense, Withdrawal, Work } from '../domain/types'
+import { db } from './db'
+
+const SETTINGS_KEY = 'app'
+
+function emptyData(): AppData {
+  return { works: [], expenses: [], withdrawals: [], settings: defaultSettings() }
+}
+
+function upsert<T extends { id: string }>(items: T[], item: T): T[] {
+  return items.some((existing) => existing.id === item.id)
+    ? items.map((existing) => (existing.id === item.id ? item : existing))
+    : [...items, item]
+}
+
+type AppContextValue = {
+  ready: boolean
+  loadError: string | null
+  data: AppData
+  saveWork: (work: Work) => Promise<void>
+  deleteWork: (id: string) => Promise<void>
+  saveExpense: (expense: Expense) => Promise<void>
+  deleteExpense: (id: string) => Promise<void>
+  saveWithdrawal: (withdrawal: Withdrawal) => Promise<void>
+  deleteWithdrawal: (id: string) => Promise<void>
+  updateSettings: (patch: Partial<AppSettings>) => Promise<void>
+  restoreBackup: (backup: BackupFile) => Promise<void>
+  clearAllData: () => Promise<void>
+}
+
+const AppContext = createContext<AppContextValue | null>(null)
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [data, setData] = useState<AppData>(emptyData)
+  const [ready, setReady] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const dataRef = useRef(data)
+
+  const apply = useCallback((next: AppData) => {
+    dataRef.current = next
+    setData(next)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const [works, expenses, withdrawals, settingsRecord] = await Promise.all([
+          db.works.toArray(),
+          db.expenses.toArray(),
+          db.withdrawals.toArray(),
+          db.settings.get(SETTINGS_KEY),
+        ])
+        if (cancelled) return
+        apply({
+          works,
+          expenses,
+          withdrawals,
+          settings: mergeSettings(settingsRecord?.value),
+        })
+      } catch (error) {
+        console.error(error)
+        if (!cancelled) {
+          setLoadError(
+            'No se pudo abrir el almacenamiento de este dispositivo. Revisa que no estés en una ventana privada e inténtalo de nuevo.',
+          )
+        }
+      } finally {
+        if (!cancelled) setReady(true)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [apply])
+
+  // Pide al navegador que no borre los datos por falta de espacio.
+  useEffect(() => {
+    if (!ready || loadError) return
+    if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+      navigator.storage.persist().catch(() => undefined)
+    }
+  }, [ready, loadError])
+
+  const saveWork = useCallback(
+    async (work: Work) => {
+      const before = dataRef.current
+      const nextSettings: AppSettings = {
+        ...before.settings,
+        lastRate: work.rate,
+        clientRates: { ...before.settings.clientRates, [clientKey(work.client)]: work.rate },
+      }
+      await db.transaction('rw', db.works, db.settings, async () => {
+        await db.works.put(work)
+        await db.settings.put({ key: SETTINGS_KEY, value: nextSettings })
+      })
+      const latest = dataRef.current
+      apply({
+        ...latest,
+        works: upsert(latest.works, work),
+        settings: { ...latest.settings, ...nextSettings },
+      })
+    },
+    [apply],
+  )
+
+  const deleteWork = useCallback(
+    async (id: string) => {
+      await db.works.delete(id)
+      const latest = dataRef.current
+      apply({ ...latest, works: latest.works.filter((work) => work.id !== id) })
+    },
+    [apply],
+  )
+
+  const saveExpense = useCallback(
+    async (expense: Expense) => {
+      const before = dataRef.current
+      const nextSettings: AppSettings = {
+        ...before.settings,
+        lastExpenseCategory: expense.category,
+      }
+      await db.transaction('rw', db.expenses, db.settings, async () => {
+        await db.expenses.put(expense)
+        await db.settings.put({ key: SETTINGS_KEY, value: nextSettings })
+      })
+      const latest = dataRef.current
+      apply({
+        ...latest,
+        expenses: upsert(latest.expenses, expense),
+        settings: { ...latest.settings, lastExpenseCategory: expense.category },
+      })
+    },
+    [apply],
+  )
+
+  const deleteExpense = useCallback(
+    async (id: string) => {
+      await db.expenses.delete(id)
+      const latest = dataRef.current
+      apply({ ...latest, expenses: latest.expenses.filter((expense) => expense.id !== id) })
+    },
+    [apply],
+  )
+
+  const saveWithdrawal = useCallback(
+    async (withdrawal: Withdrawal) => {
+      await db.withdrawals.put(withdrawal)
+      const latest = dataRef.current
+      apply({ ...latest, withdrawals: upsert(latest.withdrawals, withdrawal) })
+    },
+    [apply],
+  )
+
+  const deleteWithdrawal = useCallback(
+    async (id: string) => {
+      await db.withdrawals.delete(id)
+      const latest = dataRef.current
+      apply({ ...latest, withdrawals: latest.withdrawals.filter((withdrawal) => withdrawal.id !== id) })
+    },
+    [apply],
+  )
+
+  const updateSettings = useCallback(
+    async (patch: Partial<AppSettings>) => {
+      const latest = dataRef.current
+      const next: AppSettings = { ...latest.settings, ...patch }
+      await db.settings.put({ key: SETTINGS_KEY, value: next })
+      apply({ ...dataRef.current, settings: next })
+    },
+    [apply],
+  )
+
+  const restoreBackup = useCallback(
+    async (backup: BackupFile) => {
+      const settings: AppSettings = { ...mergeSettings(backup.settings), lastBackupAt: Date.now() }
+      await db.transaction('rw', db.works, db.expenses, db.withdrawals, db.settings, async () => {
+        await db.works.clear()
+        await db.expenses.clear()
+        await db.withdrawals.clear()
+        if (backup.works.length) await db.works.bulkPut(backup.works)
+        if (backup.expenses.length) await db.expenses.bulkPut(backup.expenses)
+        if (backup.withdrawals.length) await db.withdrawals.bulkPut(backup.withdrawals)
+        await db.settings.put({ key: SETTINGS_KEY, value: settings })
+      })
+      apply({
+        works: backup.works,
+        expenses: backup.expenses,
+        withdrawals: backup.withdrawals,
+        settings,
+      })
+    },
+    [apply],
+  )
+
+  const clearAllData = useCallback(async () => {
+    const latest = dataRef.current
+    const nextSettings: AppSettings = {
+      ...latest.settings,
+      clientRates: {},
+      lastRate: latest.settings.rates[1] ?? latest.settings.rates[0] ?? DEFAULT_RATES[1],
+      lastExpenseCategory: DEFAULT_EXPENSE_CATEGORY,
+    }
+    await db.transaction('rw', db.works, db.expenses, db.withdrawals, db.settings, async () => {
+      await db.works.clear()
+      await db.expenses.clear()
+      await db.withdrawals.clear()
+      await db.settings.put({ key: SETTINGS_KEY, value: nextSettings })
+    })
+    apply({ works: [], expenses: [], withdrawals: [], settings: nextSettings })
+  }, [apply])
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      ready,
+      loadError,
+      data,
+      saveWork,
+      deleteWork,
+      saveExpense,
+      deleteExpense,
+      saveWithdrawal,
+      deleteWithdrawal,
+      updateSettings,
+      restoreBackup,
+      clearAllData,
+    }),
+    [
+      ready,
+      loadError,
+      data,
+      saveWork,
+      deleteWork,
+      saveExpense,
+      deleteExpense,
+      saveWithdrawal,
+      deleteWithdrawal,
+      updateSettings,
+      restoreBackup,
+      clearAllData,
+    ],
+  )
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>
+}
+
+export function useApp(): AppContextValue {
+  const context = useContext(AppContext)
+  if (!context) throw new Error('useApp debe usarse dentro de AppProvider')
+  return context
+}
