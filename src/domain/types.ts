@@ -1,3 +1,5 @@
+export type WorkStatus = 'pending' | 'paid'
+
 export type Work = {
   id: string
   date: string // YYYY-MM-DD
@@ -7,6 +9,7 @@ export type Work = {
   hours: number
   rate: number
   amount: number
+  status: WorkStatus
   note?: string
   createdAt: number
   updatedAt: number
@@ -32,6 +35,13 @@ export type Withdrawal = {
   updatedAt: number
 }
 
+export type InvoiceIssuer = {
+  name: string
+  idNumber: string
+  phone: string
+  paymentInfo: string
+}
+
 export type AppSettings = {
   machineName: string
   rates: number[]
@@ -39,6 +49,8 @@ export type AppSettings = {
   lastRate: number
   lastExpenseCategory: string
   lastBackupAt: number | null
+  issuer: InvoiceIssuer
+  clientDocs: Record<string, string>
 }
 
 export type AppData = {

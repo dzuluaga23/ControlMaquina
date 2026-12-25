@@ -9,6 +9,8 @@ import {
   formatOdometer,
 } from '../domain/format'
 import type { Work } from '../domain/types'
+import { cn } from '../lib/cn'
+import { PaymentToggleButton } from '../components/PaymentStatus'
 import { Button, Empty, MonthSelect } from '../components/ui'
 
 export function WorksScreen({
@@ -90,23 +92,44 @@ export function WorksScreen({
 
       {filtered.length > 0 ? (
         <>
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
-            <span className="text-[12px] text-muted">
-              {filtered.length} trabajo{filtered.length === 1 ? '' : 's'} · {formatHours(totals.hours)}
-            </span>
-            <span className="num text-[14px] font-semibold text-brand-soft">
-              {formatCOP(totals.income)}
-            </span>
+          <div className="rounded-xl border border-line bg-surface-2/50 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[12px] text-muted">
+                {filtered.length} trabajo{filtered.length === 1 ? '' : 's'} ·{' '}
+                {formatHours(totals.hours)}
+              </span>
+              <span className="num text-[14px] font-semibold text-brand-soft">
+                {formatCOP(totals.income)}
+              </span>
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-3 border-t border-line/60 pt-1 text-[11.5px]">
+              <span className="text-muted">
+                {totals.pendingCount > 0
+                  ? `Por cobrar · ${totals.pendingCount} pendiente${totals.pendingCount === 1 ? '' : 's'}`
+                  : 'Sin pagos pendientes'}
+              </span>
+              <span
+                className={cn(
+                  'num font-semibold',
+                  totals.pendingCount > 0 ? 'text-brand-soft' : 'text-mint',
+                )}
+              >
+                {formatCOP(totals.pendingIncome)}
+              </span>
+            </div>
           </div>
 
           <div className="card overflow-hidden">
             <ul className="divide-y divide-line/70">
               {filtered.map((work) => (
-                <li key={work.id}>
+                <li
+                  key={work.id}
+                  className="relative flex items-center gap-3 px-4 py-3.5 transition hover:bg-white/[0.03] active:bg-white/[0.05]"
+                >
                   <button
                     type="button"
                     onClick={() => onEditWork(work)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-white/[0.03] active:bg-white/[0.05]"
+                    className="min-w-0 flex-1 text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-[15px] font-semibold">{work.client}</p>
@@ -117,16 +140,17 @@ export function WorksScreen({
                       <p className="num mt-0.5 text-[11.5px] text-muted">
                         {formatHours(work.hours)} × {formatCOP(work.rate)}/h
                       </p>
-                    </div>
-                    <div className="max-w-[42%] shrink-0 text-right">
-                      <p className="num text-[15px] font-semibold text-brand-soft">
-                        {formatCOP(work.amount)}
-                      </p>
                       {work.note ? (
                         <p className="mt-0.5 truncate text-[11px] text-muted">{work.note}</p>
                       ) : null}
                     </div>
                   </button>
+                  <div className="relative z-10 flex shrink-0 flex-col items-end gap-1.5">
+                    <p className="num pointer-events-none text-[15px] font-semibold text-brand-soft">
+                      {formatCOP(work.amount)}
+                    </p>
+                    <PaymentToggleButton work={work} />
+                  </div>
                 </li>
               ))}
             </ul>

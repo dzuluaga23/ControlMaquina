@@ -78,6 +78,15 @@ export function ReportsScreen() {
           emphasis
         />
       </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <StatCard label="Recaudado" value={formatCOP(totals.paidIncome)} valueClass="text-mint" />
+        <StatCard
+          label="Por cobrar"
+          value={formatCOP(totals.pendingIncome)}
+          valueClass={totals.pendingIncome > 0 ? 'text-brand-soft' : 'text-mint'}
+          emphasis={totals.pendingIncome > 0}
+        />
+      </div>
       <p className="-mt-1 text-[12px] text-muted">
         {totals.workCount} trabajo{totals.workCount === 1 ? '' : 's'} · {formatHours(totals.hours)}
         {totals.expenseCount > 0
@@ -85,6 +94,9 @@ export function ReportsScreen() {
           : ''}
         {totals.withdrawalCount > 0
           ? ` · ${totals.withdrawalCount} retiro${totals.withdrawalCount === 1 ? '' : 's'}`
+          : ''}
+        {totals.workCount > 0
+          ? ` · ${totals.pendingCount} pendiente${totals.pendingCount === 1 ? '' : 's'} de pago`
           : ''}
       </p>
 
@@ -106,7 +118,16 @@ export function ReportsScreen() {
                     {formatHours(client.hours)}
                   </p>
                 </div>
-                <p className="num shrink-0 text-[14px] font-semibold">{formatCOP(client.amount)}</p>
+                <div className="shrink-0 text-right">
+                  <p className="num text-[14px] font-semibold">{formatCOP(client.amount)}</p>
+                  {client.pendingCount > 0 ? (
+                    <p className="num mt-0.5 text-[10.5px] font-medium text-brand-soft">
+                      Por cobrar {formatCOP(client.pendingAmount)}
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-[10.5px] font-medium text-mint">Al día</p>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

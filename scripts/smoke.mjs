@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core'
 import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const BASE = process.env.SMOKE_BASE || 'http://localhost:4173/'
@@ -69,6 +70,11 @@ const TOTALS = {
   withdrawals: DATA.withdrawal.amount, // 1.500.000
   balance: 1204000,
   hours: 28.8,
+  // Tras marcar como pagado el trabajo de Ingeniero Mauricio:
+  paidIncome: DATA.work3.amount, // 1.000.000
+  pendingIncome: DATA.work1.editAmount + DATA.work2.amount, // 2.704.000
+  paidCount: 1,
+  pendingCount: 2,
 }
 
 const browser = await chromium.launch({ executablePath: CHROME, headless: true })
@@ -153,37 +159,52 @@ async function verifyWorkbook(path, scope) {
   const resumen = wb.getWorksheet('Resumen')
   assert(clean(String(resumen.getCell('A1').value)).includes('Contabilidad — Mi máquina'), 'Título del resumen incorrecto')
   assert(Number(resumen.getCell('B6').value) === TOTALS.income, `Resumen ingresos: ${resumen.getCell('B6').value}`)
-  assert(Number(resumen.getCell('B7').value) === TOTALS.expenses, `Resumen gastos: ${resumen.getCell('B7').value}`)
-  assert(Number(resumen.getCell('B8').value) === TOTALS.withdrawals, `Resumen retiros: ${resumen.getCell('B8').value}`)
-  assert(Number(resumen.getCell('B9').value) === TOTALS.balance, `Resumen capital: ${resumen.getCell('B9').value}`)
-  assert(Number(resumen.getCell('B10').value) === TOTALS.hours, `Resumen horas: ${resumen.getCell('B10').value}`)
-  assert(Number(resumen.getCell('B11').value) === 3, `Resumen trabajos: ${resumen.getCell('B11').value}`)
+  assert(Number(resumen.getCell('B7').value) === TOTALS.paidIncome, `Resumen recaudado: ${resumen.getCell('B7').value}`)
+  assert(Number(resumen.getCell('B8').value) === TOTALS.pendingIncome, `Resumen por cobrar: ${resumen.getCell('B8').value}`)
+  assert(Number(resumen.getCell('B9').value) === TOTALS.expenses, `Resumen gastos: ${resumen.getCell('B9').value}`)
+  assert(Number(resumen.getCell('B10').value) === TOTALS.withdrawals, `Resumen retiros: ${resumen.getCell('B10').value}`)
+  assert(Number(resumen.getCell('B11').value) === TOTALS.balance, `Resumen capital: ${resumen.getCell('B11').value}`)
+  assert(Number(resumen.getCell('B12').value) === TOTALS.hours, `Resumen horas: ${resumen.getCell('B12').value}`)
+  assert(Number(resumen.getCell('B13').value) === 3, `Resumen trabajos: ${resumen.getCell('B13').value}`)
 
   if (scope === 'month') {
     assert(clean(String(resumen.getCell('A2').value)) === 'Mes: Diciembre 2026', 'Mes del resumen incorrecto')
-    const monthClients = String(resumen.getCell('A16').value)
+    assert(String(resumen.getCell('A15').value) === 'Ingresos por cliente', 'Falta título de clientes del mes')
+    const monthClients = String(resumen.getCell('A17').value)
     assert(monthClients === 'Obra Batallón', `Primer cliente del resumen: ${monthClients}`)
-    assert(Number(resumen.getCell('D16').value) === 2704000, 'Total cliente Obra Batallón incorrecto')
-    assert(String(resumen.getCell('A19').value) === 'Gastos por categoría', 'Falta bloque de gastos por categoría')
-    assert(String(resumen.getCell('A21').value) === 'Operador', 'Categoría de gasto mayor incorrecta')
-    assert(Number(resumen.getCell('C21').value) === 600000, 'Monto Operador incorrecto')
-    assert(String(resumen.getCell('A22').value) === 'Combustible', 'Segunda categoría de gasto incorrecta')
-    assert(Number(resumen.getCell('C22').value) === 400000, 'Monto Combustible incorrecto')
+    assert(Number(resumen.getCell('D17').value) === 2704000, 'Total cliente Obra Batallón incorrecto')
+    assert(String(resumen.getCell('A18').value) === 'Ingeniero Mauricio', 'Segundo cliente del resumen incorrecto')
+    assert(Number(resumen.getCell('D18').value) === 1000000, 'Total cliente Ingeniero Mauricio incorrecto')
+    assert(String(resumen.getCell('A20').value) === 'Gastos por categoría', 'Falta bloque de gastos por categoría')
+    assert(String(resumen.getCell('A22').value) === 'Operador', 'Categoría de gasto mayor incorrecta')
+    assert(Number(resumen.getCell('C22').value) === 600000, 'Monto Operador incorrecto')
+    assert(String(resumen.getCell('A23').value) === 'Combustible', 'Segunda categoría de gasto incorrecta')
+    assert(Number(resumen.getCell('C23').value) === 400000, 'Monto Combustible incorrecto')
   } else {
     assert(clean(String(resumen.getCell('A2').value)) === 'Historial completo', 'Alcance del resumen incorrecto')
-    assert(String(resumen.getCell('A14').value) === 'Resumen por mes', 'Falta resumen por mes')
-    assert(String(resumen.getCell('A16').value) === 'Diciembre 2026', 'Mes del resumen por mes incorrecto')
-    assert(Number(resumen.getCell('D16').value) === TOTALS.income, 'Ingresos mensuales incorrectos')
-    assert(Number(resumen.getCell('E16').value) === TOTALS.expenses, 'Gastos mensuales incorrectos')
-    assert(Number(resumen.getCell('F16').value) === TOTALS.withdrawals, 'Retiros mensuales incorrectos')
-    assert(Number(resumen.getCell('G16').value) === TOTALS.balance, 'Balance mensual incorrecto')
+    assert(String(resumen.getCell('A15').value) === 'Resumen por mes', 'Falta resumen por mes')
+    assert(String(resumen.getCell('A17').value) === 'Diciembre 2026', 'Mes del resumen por mes incorrecto')
+    assert(Number(resumen.getCell('D17').value) === TOTALS.income, 'Ingresos mensuales incorrectos')
+    assert(Number(resumen.getCell('E17').value) === TOTALS.expenses, 'Gastos mensuales incorrectos')
+    assert(Number(resumen.getCell('F17').value) === TOTALS.withdrawals, 'Retiros mensuales incorrectos')
+    assert(Number(resumen.getCell('G17').value) === TOTALS.balance, 'Balance mensual incorrecto')
+    assert(String(resumen.getCell('A18').value) === 'TOTAL', 'Falta total del resumen por mes')
+    assert(Number(resumen.getCell('G18').value) === TOTALS.balance, 'Balance total incorrecto')
   }
 
   const incomes = wb.getWorksheet('Ingresos')
   assert(String(incomes.getCell('A1').value) === 'Fecha', 'Encabezado de Ingresos incorrecto')
+  assert(String(incomes.getCell('H1').value) === 'Estado', 'Falta columna Estado en Ingresos')
+  assert(String(incomes.getCell('I1').value) === 'Nota', 'La columna Nota debe quedar al final de Ingresos')
   assert(String(incomes.getCell('B2').value) === 'Obra Batallón', 'Primer ingreso debe ser el trabajo editado')
   assert(Number(incomes.getCell('E2').value) === 8.6, `Horas primer ingreso: ${incomes.getCell('E2').value}`)
   assert(Number(incomes.getCell('G2').value) === 1118000, 'Total primer ingreso incorrecto')
+  assert(String(incomes.getCell('H2').value) === 'Pendiente', `Estado primer ingreso: ${incomes.getCell('H2').value}`)
+  assert(String(incomes.getCell('I2').value) === 'Ajustado', `Nota primer ingreso: ${incomes.getCell('I2').value}`)
+  assert(String(incomes.getCell('B3').value) === 'Obra Batallón', 'Segundo ingreso incorrecto')
+  assert(String(incomes.getCell('H3').value) === 'Pendiente', `Estado segundo ingreso: ${incomes.getCell('H3').value}`)
+  assert(String(incomes.getCell('B4').value) === 'Ingeniero Mauricio', 'Tercer ingreso incorrecto')
+  assert(String(incomes.getCell('H4').value) === 'Pagado', `Estado tercer ingreso: ${incomes.getCell('H4').value}`)
   assert(String(incomes.getCell('A5').value) === 'TOTAL', 'Falta total de Ingresos')
   assert(Number(incomes.getCell('E5').value) === TOTALS.hours, 'Horas totales de Ingresos incorrectas')
   assert(Number(incomes.getCell('G5').value) === TOTALS.income, 'Ingresos totales incorrectos')
@@ -200,13 +221,34 @@ async function verifyWorkbook(path, scope) {
   assert(String(withdrawals.getCell('A3').value) === 'TOTAL', 'Falta total de Retiros')
 
   const clients = wb.getWorksheet('Clientes')
+  assert(String(clients.getCell('E1').value) === 'Por cobrar', 'Falta columna Por cobrar en Clientes')
   assert(String(clients.getCell('A2').value) === 'Obra Batallón', 'Primer cliente incorrecto')
   assert(Number(clients.getCell('B2').value) === 2, 'Trabajos por cliente incorrectos')
   assert(Number(clients.getCell('C2').value) === 20.8, `Horas Obra Batallón: ${clients.getCell('C2').value}`)
   assert(Number(clients.getCell('D2').value) === 2704000, 'Monto Obra Batallón incorrecto')
+  assert(Number(clients.getCell('E2').value) === 2704000, 'Por cobrar Obra Batallón incorrecto')
   assert(String(clients.getCell('A3').value) === 'Ingeniero Mauricio', 'Segundo cliente incorrecto')
+  assert(Number(clients.getCell('B3').value) === 1, 'Trabajos de Ingeniero Mauricio incorrectos')
+  assert(Number(clients.getCell('C3').value) === 8, `Horas Ingeniero Mauricio: ${clients.getCell('C3').value}`)
+  assert(Number(clients.getCell('D3').value) === 1000000, 'Monto Ingeniero Mauricio incorrecto')
+  assert(Number(clients.getCell('E3').value) === 0, `Por cobrar Ingeniero Mauricio: ${clients.getCell('E3').value}`)
   assert(String(clients.getCell('A4').value) === 'TOTAL', 'Falta total de Clientes')
   assert(Number(clients.getCell('D4').value) === TOTALS.income, 'Total clientes incorrecto')
+  assert(Number(clients.getCell('E4').value) === TOTALS.pendingIncome, 'Total por cobrar de clientes incorrecto')
+}
+
+async function extractPdfText(path) {
+  const data = new Uint8Array(await readFile(path))
+  const loadingTask = getDocument({ data, verbosity: 0 })
+  const pdf = await loadingTask.promise
+  let text = ''
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+    const pdfPage = await pdf.getPage(pageNumber)
+    const content = await pdfPage.getTextContent()
+    text += ` ${content.items.map((item) => ('str' in item ? item.str : '')).join(' ')}`
+  }
+  await loadingTask.destroy()
+  return clean(text)
 }
 
 // ---------------------------------------------------------------------------
@@ -487,11 +529,202 @@ await step('Reportes del mes: totales, clientes y categorías', async () => {
   assert(text.includes('3 trabajos · 28,8 h · 2 gastos · 1 retiro'), 'Reportes: resumen de conteos incorrecto')
   assert(text.includes('Obra Batallón') && text.includes('Ingeniero Mauricio'), 'Reportes: faltan clientes')
   assert(text.includes('Combustible') && text.includes('Operador'), 'Reportes: faltan categorías de gasto')
+  const reportUpper = text.toUpperCase()
+  assert(reportUpper.includes('RECAUDADO') && reportUpper.includes('POR COBRAR'), 'Reportes: faltan recaudado y por cobrar')
+  assert(text.includes('3 pendientes de pago'), 'Reportes: faltan pendientes de pago')
   await screenshot('11-reportes.png')
+})
+
+// ---------------------------------------------------------------------------
+await step('marcar un trabajo como pagado desde el editor y alternar Pendiente/ Pagado con un toque', async () => {
+  await nav('Trabajos')
+  await page
+    .locator('li')
+    .filter({ hasText: 'Ingeniero Mauricio' })
+    .locator('button')
+    .first()
+    .click()
+  const d = dialog()
+  await d.waitFor()
+  const paidButton = d.getByRole('button', { name: 'Pagado', exact: true })
+  assert(
+    (await paidButton.getAttribute('aria-pressed')) === 'false',
+    'Un trabajo nuevo debe iniciar como Pendiente',
+  )
+  await paidButton.click()
+  assert(
+    (await paidButton.getAttribute('aria-pressed')) === 'true',
+    'No se activó el estado Pagado en el editor',
+  )
+  await screenshot('11b-editar-estado.png', false)
+  await d.getByRole('button', { name: 'Guardar cambios' }).click()
+  await d.waitFor({ state: 'detached' })
+  await waitToast('Trabajo actualizado')
+
+  const worksText = await bodyText()
+  assert(worksText.includes('Por cobrar · 2 pendientes'), 'El resumen de Trabajos no refleja 2 pendientes')
+  assert(worksText.includes(cop(TOTALS.pendingIncome)), 'El resumen de Trabajos no muestra el valor por cobrar')
+  assert(worksText.includes('Pagado'), 'La lista de Trabajos no muestra el estado Pagado')
+  await screenshot('11c-trabajos-estado.png')
+
+  await nav('Inicio')
+  await expectCapital(TOTALS.balance, 'Inicio tras marcar pagado (el capital no debe cambiar)')
+  let home = await bodyText()
+  assert(home.includes('2 trabajos pendientes'), 'Inicio no muestra los 2 trabajos pendientes')
+  assert(home.includes('Pagado'), 'Inicio no muestra el estado Pagado en recientes')
+
+  await page
+    .getByRole('button', { name: 'Pendiente: marcar como pagado (Obra Batallón, 2026-12-21)' })
+    .click()
+  await waitToast('Trabajo marcado como pagado')
+  await expectCapital(TOTALS.balance, 'Inicio tras alternar pago rápido')
+  home = await bodyText()
+  assert(home.includes('1 trabajo pendiente'), 'Inicio no actualizó los pendientes tras el toque')
+
+  await page
+    .getByRole('button', { name: 'Pagado: marcar como pendiente (Obra Batallón, 2026-12-21)' })
+    .click()
+  await waitToast('Trabajo marcado como pendiente')
+  await expectCapital(TOTALS.balance, 'Inicio tras devolver a pendiente')
+  home = await bodyText()
+  assert(home.includes('2 trabajos pendientes'), 'Inicio no volvió a 2 pendientes')
+  await screenshot('11d-inicio-pendientes.png')
+})
+
+let invoicePath
+await step('crear cuenta de cobro en PDF por cliente con trabajos seleccionados', async () => {
+  await nav('Clientes')
+  const clientsText = await bodyText()
+  assert(
+    clientsText.includes(`Por cobrar ${cop(TOTALS.pendingIncome)}`),
+    'Clientes no muestra el valor por cobrar de Obra Batallón',
+  )
+  assert(clientsText.includes('Al día'), 'Clientes no muestra a Ingeniero Mauricio al día')
+  await screenshot('11e-clientes-cobro.png')
+
+  await page.getByRole('button', { name: 'Cuenta de cobro de Obra Batallón' }).click()
+  const d = dialog()
+  await d.waitFor()
+  const checks = d.getByRole('checkbox')
+  assert((await checks.count()) === 2, 'La cuenta de cobro debe listar los 2 trabajos del cliente')
+  assert(
+    (await checks.nth(0).getAttribute('aria-checked')) === 'true' &&
+      (await checks.nth(1).getAttribute('aria-checked')) === 'true',
+    'Los trabajos pendientes deben venir seleccionados por defecto',
+  )
+  assert(
+    clean(await d.innerText()).includes('2 trabajos · 20,8 h'),
+    'El resumen inicial de la cuenta de cobro es incorrecto',
+  )
+
+  const skipped = d.getByRole('checkbox').filter({ hasText: '12,2 h' })
+  await skipped.click()
+  assert(
+    (await skipped.getAttribute('aria-checked')) === 'false',
+    'No se pudo desmarcar el trabajo',
+  )
+  const selectionText = clean(await d.innerText())
+  assert(selectionText.includes('1 trabajo · 8,6 h'), 'El resumen tras desmarcar es incorrecto')
+  assert(
+    selectionText.includes(cop(DATA.work1.editAmount)),
+    'El total tras desmarcar un trabajo es incorrecto',
+  )
+
+  await d.locator('#invoice-number').fill('CC-2026-001')
+  await d.locator('#invoice-date').fill('2026-12-25')
+  await d.locator('#invoice-client-doc').fill('900.123.456-7')
+  await d.locator('#invoice-issuer-name').fill('Juan Pérez')
+  await d.locator('#invoice-issuer-id').fill('1.023.456.789')
+  await d.locator('#invoice-issuer-phone').fill('300 123 4567')
+  await d
+    .locator('#invoice-issuer-payment')
+    .fill('Nequi 300 123 4567 · Bancolombia Ahorros 123-456789-01')
+  await d.locator('#invoice-observations').fill('Pago contra entrega. Gracias.')
+  await screenshot('11f-cuenta-cobro-form.png', false)
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    d.getByRole('button', { name: 'Generar cuenta de cobro (PDF)' }).click(),
+  ])
+  const pdfName = download.suggestedFilename()
+  assert(
+    pdfName === 'Cuenta-de-cobro-obra-batallon-2026-12-25.pdf',
+    `Nombre del PDF: ${pdfName}`,
+  )
+  invoicePath = join(SHOTS, 'cuenta-cobro.pdf')
+  await download.saveAs(invoicePath)
+  await d.waitFor({ state: 'detached' })
+  await waitToast('Cuenta de cobro descargada')
+
+  const pdf = await extractPdfText(invoicePath)
+  for (const expected of [
+    'CUENTA DE COBRO',
+    'No. CC-2026-001',
+    'Obra Batallón',
+    'Juan Pérez',
+    '1.023.456.789',
+    '300 123 4567',
+    '900.123.456-7',
+    'Nequi 300 123 4567',
+    'Ajustado',
+    '8,6 h',
+    'TOTAL A PAGAR',
+    cop(DATA.work1.editAmount),
+    'Pago contra entrega. Gracias.',
+    'Página 1 de 1',
+  ]) {
+    assert(pdf.includes(expected), `El PDF no contiene "${expected}"`)
+  }
+  assert(!pdf.includes(cop(DATA.work2.amount)), 'El PDF incluyó el trabajo desmarcado (total)')
+  assert(!pdf.includes('12,2 h'), 'El PDF incluyó el trabajo desmarcado (horas)')
+  assert(!pdf.includes('Ingeniero Mauricio'), 'El PDF incluyó un cliente distinto')
+  await screenshot('11g-clientes-post-cobro.png')
+
+  // Al reabrir: los pendientes se eligen por defecto y se recuerdan emisor y documento.
+  await page.getByRole('button', { name: 'Cuenta de cobro de Obra Batallón' }).click()
+  const again = dialog()
+  await again.waitFor()
+  assert(
+    (await again.locator('#invoice-client-doc').inputValue()) === '900.123.456-7',
+    'No se recordó el documento del cliente',
+  )
+  assert(
+    (await again.locator('button[aria-expanded]').getAttribute('aria-expanded')) === 'false',
+    'Los datos del emisor deben quedar guardados y colapsados',
+  )
+  assert(clean(await again.innerText()).includes('Juan Pérez'), 'No se muestran los datos del emisor guardados')
+  const againChecks = again.getByRole('checkbox')
+  assert(
+    (await againChecks.count()) === 2 &&
+      (await againChecks.nth(0).getAttribute('aria-checked')) === 'true' &&
+      (await againChecks.nth(1).getAttribute('aria-checked')) === 'true',
+    'Al reabrir deben marcarse los trabajos pendientes por defecto',
+  )
+  await again.getByRole('button', { name: 'Cerrar' }).click()
+  await again.waitFor({ state: 'detached' })
+
+  // Si todos los trabajos del cliente están pagados, se marcan todos por defecto.
+  await page.getByRole('button', { name: 'Cuenta de cobro de Ingeniero Mauricio' }).click()
+  const paidClient = dialog()
+  await paidClient.waitFor()
+  const paidChecks = paidClient.getByRole('checkbox')
+  assert(
+    (await paidChecks.count()) === 1 &&
+      (await paidChecks.first().getAttribute('aria-checked')) === 'true',
+    'Si no hay trabajos pendientes deben marcarse todos por defecto',
+  )
+  assert(
+    clean(await paidClient.innerText()).includes(cop(DATA.work3.amount)),
+    'La cuenta de cobro de Ingeniero Mauricio debe sumar su trabajo',
+  )
+  await paidClient.getByRole('button', { name: 'Cerrar' }).click()
+  await paidClient.waitFor({ state: 'detached' })
+  await nav('Reportes')
 })
 
 let backupPath
 await step('exportar Excel del mes y validar el libro generado', async () => {
+  await nav('Reportes')
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 30000 }),
     page.getByRole('button', { name: 'Exportar este mes a Excel' }).click(),
@@ -546,6 +779,11 @@ await step('descargar respaldo JSON desde el aviso de Inicio y validarlo', async
   const withdrawals = backup.withdrawals.reduce((sum, item) => sum + item.amount, 0)
   assert(income === TOTALS.income && expenses === TOTALS.expenses && withdrawals === TOTALS.withdrawals, 'Totales del respaldo incorrectos')
   assert(backup.settings.machineName === 'Mi máquina', 'Configuración del respaldo incorrecta')
+  assert(backup.settings.issuer.name === 'Juan Pérez' && backup.settings.issuer.idNumber === '1.023.456.789', 'Datos del emisor ausentes en el respaldo')
+  assert(backup.settings.clientDocs['obra batallón'] === '900.123.456-7', 'Documento del cliente ausente en el respaldo')
+  assert(backup.works.filter((work) => work.status === 'paid').length === 1, 'Estados pagados incorrectos en el respaldo')
+  assert(backup.works.filter((work) => work.status === 'pending').length === 2, 'Estados pendientes incorrectos en el respaldo')
+  assert(backup.works.find((work) => work.client === 'Ingeniero Mauricio')?.status === 'paid', 'El trabajo de Ingeniero Mauricio debe estar pagado en el respaldo')
   assert(typeof backup.exportedAt === 'string', 'Falta exportedAt en el respaldo')
 })
 
@@ -583,6 +821,9 @@ await step('restaurar el respaldo descargado y recuperar todos los datos', async
   await screenshot('15-inicio-restaurado.png')
   await nav('Trabajos')
   await expectText('Ajustado', 'nota del trabajo restaurado')
+  const restoredWorks = await bodyText()
+  assert(restoredWorks.includes('Por cobrar · 2 pendientes'), 'No se recuperaron los pendientes al restaurar')
+  assert(restoredWorks.includes('Pagado'), 'No se recuperó el trabajo pagado al restaurar')
   await nav('Inicio')
 })
 
@@ -605,6 +846,23 @@ await step('persistencia al recargar', async () => {
   await expectText('RETRO 320', 'nombre de la máquina tras recargar')
   const text = await bodyText()
   assert(text.includes('Obra Batallón') && text.includes('Ingeniero Mauricio'), 'No persistieron los últimos trabajos')
+
+  await nav('Clientes')
+  await page.getByRole('button', { name: 'Cuenta de cobro de Obra Batallón' }).click()
+  const reloadDialog = dialog()
+  await reloadDialog.waitFor()
+  assert(
+    (await reloadDialog.locator('#invoice-client-doc').inputValue()) === '900.123.456-7',
+    'No persistió el documento del cliente tras recargar',
+  )
+  assert(
+    (await reloadDialog.locator('button[aria-expanded]').getAttribute('aria-expanded')) === 'false',
+    'No persistieron los datos del emisor tras recargar',
+  )
+  assert(clean(await reloadDialog.innerText()).includes('Juan Pérez'), 'No persistió el emisor tras recargar')
+  await reloadDialog.getByRole('button', { name: 'Cerrar' }).click()
+  await reloadDialog.waitFor({ state: 'detached' })
+  await nav('Inicio')
 })
 
 await step('funciona sin internet (service worker)', async () => {

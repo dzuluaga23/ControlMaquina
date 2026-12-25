@@ -7,6 +7,7 @@ import { ToastProvider } from './components/toast'
 import { WorkSheet } from './components/WorkSheet'
 import { ExpenseSheet } from './components/ExpenseSheet'
 import { WithdrawalSheet } from './components/WithdrawalSheet'
+import { InvoiceSheet } from './components/InvoiceSheet'
 import { Home } from './screens/Home'
 import { WorksScreen } from './screens/Works'
 import { ExpensesScreen } from './screens/Expenses'
@@ -28,6 +29,7 @@ type SheetState =
   | { type: 'work'; work: Work | null; key: number }
   | { type: 'expense'; expense: Expense | null; key: number }
   | { type: 'withdrawal'; withdrawal: Withdrawal | null; key: number }
+  | { type: 'invoice'; clientName: string; key: number }
 
 function Shell() {
   const { ready, loadError } = useApp()
@@ -64,6 +66,8 @@ function Shell() {
     setSheet({ type: 'expense', expense, key: Date.now() })
   const openWithdrawal = (withdrawal: Withdrawal | null) =>
     setSheet({ type: 'withdrawal', withdrawal, key: Date.now() })
+  const openInvoice = (clientName: string) =>
+    setSheet({ type: 'invoice', clientName, key: Date.now() })
 
   const navigate = (next: Tab) => {
     if (next === 'works') setWorksFilter(null)
@@ -114,7 +118,7 @@ function Shell() {
               onEditWithdrawal={(withdrawal) => openWithdrawal(withdrawal)}
             />
           ) : tab === 'clients' ? (
-            <ClientsScreen onSelectClient={openClient} />
+            <ClientsScreen onSelectClient={openClient} onNewInvoice={openInvoice} />
           ) : (
             <ReportsScreen />
           )}
@@ -164,6 +168,13 @@ function Shell() {
         <WithdrawalSheet
           key={`r-${sheet.key}`}
           withdrawal={sheet.withdrawal}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
+      {sheet?.type === 'invoice' ? (
+        <InvoiceSheet
+          key={`i-${sheet.key}`}
+          clientName={sheet.clientName}
           onClose={() => setSheet(null)}
         />
       ) : null}

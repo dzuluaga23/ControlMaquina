@@ -19,10 +19,11 @@ import {
   parseDecimalInput,
   todayISO,
 } from '../domain/format'
-import type { Work } from '../domain/types'
+import { WORK_STATUS_LABELS } from '../domain/constants'
+import type { Work, WorkStatus } from '../domain/types'
 import { cn } from '../lib/cn'
 import { useToast } from './toast'
-import { Button, ConfirmDeleteButton, Sheet } from './ui'
+import { Button, ConfirmDeleteButton, Segmented, Sheet } from './ui'
 
 export function WorkSheet({ work, onClose }: { work: Work | null; onClose: () => void }) {
   const { data, saveWork, deleteWork } = useApp()
@@ -41,6 +42,7 @@ export function WorkSheet({ work, onClose }: { work: Work | null; onClose: () =>
   const [odometerEnd, setOdometerEnd] = useState(() => (work ? formatDecimal(work.odometerEnd) : ''))
   const [startTouched, setStartTouched] = useState(isEdit)
   const [rate, setRate] = useState(() => work?.rate ?? settings.lastRate ?? settings.rates[0] ?? 130000)
+  const [status, setStatus] = useState<WorkStatus>(() => work?.status ?? 'pending')
   const [note, setNote] = useState(() => work?.note ?? '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -160,6 +162,7 @@ export function WorkSheet({ work, onClose }: { work: Work | null; onClose: () =>
       hours: computedHours,
       rate,
       amount: computeAmount(computedHours, rate),
+      status,
       createdAt: work?.createdAt ?? createdAt,
       updatedAt: Date.now(),
       ...(trimmedNote ? { note: trimmedNote } : {}),
@@ -375,6 +378,26 @@ export function WorkSheet({ work, onClose }: { work: Work | null; onClose: () =>
               </button>
             ))}
           </div>
+        </div>
+
+        <div>
+          <span className="label mb-1.5 block">Estado de cobro</span>
+          <Segmented<WorkStatus>
+            options={[
+              { value: 'pending', label: WORK_STATUS_LABELS.pending },
+              { value: 'paid', label: WORK_STATUS_LABELS.paid },
+            ]}
+            value={status}
+            onChange={(value) => {
+              setStatus(value)
+              setError(null)
+            }}
+          />
+          <p className="mt-1.5 text-[11px] leading-snug text-muted">
+            {status === 'paid'
+              ? 'Marca el trabajo como pagado cuando el cliente ya te pagó.'
+              : 'Pendiente de pago: puedes incluirlo en la cuenta de cobro del cliente.'}
+          </p>
         </div>
 
         <label className="block">

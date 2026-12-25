@@ -7,6 +7,7 @@ import {
   computeTotals,
   dataForMonth,
 } from './calc'
+import { WORK_STATUS_LABELS } from './constants'
 import { formatDateTime, formatMonthLabel, slugify, todayISO } from './format'
 import type { AppData, Expense, Withdrawal, Work } from './types'
 
@@ -94,6 +95,7 @@ function addIncomeSheet(wb: Workbook, works: Work[]) {
     ['Horas', 10],
     ['Tarifa / hora', 15],
     ['Total', 16],
+    ['Estado', 13],
     ['Nota', 34],
   ]
   headers.forEach(([text, width], index) => {
@@ -112,14 +114,17 @@ function addIncomeSheet(wb: Workbook, works: Work[]) {
     ws.getCell(row, 5).value = work.hours
     ws.getCell(row, 6).value = work.rate
     ws.getCell(row, 7).value = work.amount
-    ws.getCell(row, 8).value = work.note ?? ''
+    ws.getCell(row, 8).value =
+      work.status === 'paid' ? WORK_STATUS_LABELS.paid : WORK_STATUS_LABELS.pending
+    ws.getCell(row, 9).value = work.note ?? ''
     ws.getCell(row, 1).numFmt = DATE_FMT
     ws.getCell(row, 3).numFmt = ODOMETER_FMT
     ws.getCell(row, 4).numFmt = ODOMETER_FMT
     ws.getCell(row, 5).numFmt = HOURS_FMT
     ws.getCell(row, 6).numFmt = CURRENCY_FMT
     ws.getCell(row, 7).numFmt = CURRENCY_FMT
-    ws.getCell(row, 8).alignment = { vertical: 'middle', wrapText: true }
+    ws.getCell(row, 8).alignment = { vertical: 'middle', horizontal: 'center' }
+    ws.getCell(row, 9).alignment = { vertical: 'middle', wrapText: true }
     styleZebra(ws, row, headers.length, index)
     row += 1
   })
@@ -138,7 +143,7 @@ function addIncomeSheet(wb: Workbook, works: Work[]) {
     styleTotal(ws, row, headers.length)
     ws.mergeCells(row, 1, row, 4)
   }
-  ws.autoFilter = 'A1:H1'
+  ws.autoFilter = 'A1:I1'
 }
 
 function addExpenseSheet(wb: Workbook, expenses: Expense[]) {
@@ -236,6 +241,7 @@ function addClientsSheet(wb: Workbook, works: Work[]) {
     ['Trabajos', 12],
     ['Horas', 12],
     ['Total facturado', 19],
+    ['Por cobrar', 18],
   ]
   headers.forEach(([text, width], index) => {
     ws.getColumn(index + 1).width = width
@@ -252,8 +258,10 @@ function addClientsSheet(wb: Workbook, works: Work[]) {
     ws.getCell(row, 2).value = client.works
     ws.getCell(row, 3).value = client.hours
     ws.getCell(row, 4).value = client.amount
+    ws.getCell(row, 5).value = client.pendingAmount
     ws.getCell(row, 3).numFmt = HOURS_FMT
     ws.getCell(row, 4).numFmt = CURRENCY_FMT
+    ws.getCell(row, 5).numFmt = CURRENCY_FMT
     styleZebra(ws, row, headers.length, index)
     row += 1
   })
@@ -270,9 +278,11 @@ function addClientsSheet(wb: Workbook, works: Work[]) {
     ws.getCell(row, 3).numFmt = HOURS_FMT
     ws.getCell(row, 4).value = totals.income
     ws.getCell(row, 4).numFmt = CURRENCY_FMT
+    ws.getCell(row, 5).value = totals.pendingIncome
+    ws.getCell(row, 5).numFmt = CURRENCY_FMT
     styleTotal(ws, row, headers.length)
   }
-  ws.autoFilter = 'A1:D1'
+  ws.autoFilter = 'A1:E1'
 }
 
 function addSummarySheet(wb: Workbook, data: AppData, scope: ExportScope, scoped: AppData) {
@@ -310,6 +320,8 @@ function addSummarySheet(wb: Workbook, data: AppData, scope: ExportScope, scoped
     bold?: boolean
   }> = [
     { label: 'Ingresos por trabajos', value: totals.income, numFmt: CURRENCY_FMT },
+    { label: 'Recaudado (trabajos pagados)', value: totals.paidIncome, numFmt: CURRENCY_FMT },
+    { label: 'Por cobrar (trabajos pendientes)', value: totals.pendingIncome, numFmt: CURRENCY_FMT },
     { label: 'Gastos operativos', value: totals.expenses, numFmt: CURRENCY_FMT },
     { label: 'Retiros y pagos', value: totals.withdrawals, numFmt: CURRENCY_FMT },
     {
@@ -339,7 +351,8 @@ function addSummarySheet(wb: Workbook, data: AppData, scope: ExportScope, scoped
     row += 1
   }
 
-  row = 14
+  // Dejamos el renglón 14 en blanco como separación antes del resumen por cliente/mes.
+  row = 15
 
   if (scope.kind === 'all') {
     ws.getCell(row, 1).value = 'Resumen por mes'

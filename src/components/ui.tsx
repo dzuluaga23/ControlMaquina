@@ -18,7 +18,7 @@ import {
 } from '../domain/format'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'soft' | 'ghost' | 'danger'
+  variant?: 'primary' | 'soft' | 'ghost' | 'danger' | 'accent'
   size?: 'sm' | 'md' | 'lg'
 }
 
@@ -36,6 +36,8 @@ export function Button({ variant = 'soft', size = 'md', className, type = 'butto
         variant === 'soft' && 'border border-line bg-surface-2/80 text-text hover:border-white/20',
         variant === 'ghost' && 'text-muted hover:bg-white/5 hover:text-text',
         variant === 'danger' && 'border border-danger/25 bg-danger/10 text-danger hover:bg-danger/20',
+        variant === 'accent' &&
+          'border border-brand/35 bg-brand/10 text-brand-soft hover:border-brand/55 hover:bg-brand/15',
         className,
       )}
     />

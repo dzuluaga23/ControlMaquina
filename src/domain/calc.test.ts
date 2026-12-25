@@ -11,6 +11,7 @@ import {
   defaultSettings,
   latestWork,
   makeBackup,
+  normalizeWorkStatus,
   previousWorkBefore,
   validateBackup,
 } from './calc'
@@ -35,6 +36,7 @@ const work = (over: Partial<Work>): Work => ({
   hours: 7.6,
   rate: 130000,
   amount: 988000,
+  status: 'pending',
   createdAt: 1000,
   updatedAt: 1000,
   ...over,
@@ -67,7 +69,7 @@ function sampleData(): AppData {
     works: [
       work({ id: 'w1', date: '2026-11-28', client: 'Tino Vallejuelo', odometerStart: 100.5, odometerEnd: 108.5, hours: 8, rate: 125000, amount: 1000000, createdAt: 1 }),
       work({ id: 'w2', date: '2026-12-01', createdAt: 1000 }),
-      work({ id: 'w3', date: '2026-12-05', client: 'OBRA BATALLÓN', odometerStart: 117.7, odometerEnd: 129.9, hours: 12.2, rate: 130000, amount: 1586000, createdAt: 2000 }),
+      work({ id: 'w3', date: '2026-12-05', client: 'OBRA BATALLÓN', odometerStart: 117.7, odometerEnd: 129.9, hours: 12.2, rate: 130000, amount: 1586000, status: 'paid', createdAt: 2000 }),
       work({ id: 'w4', date: '2026-12-05', client: 'Danilo Cales', odometerStart: 229.5, odometerEnd: 243.5, hours: 14, rate: 125000, amount: 1750000, createdAt: 2500 }),
     ],
     expenses: [
@@ -168,6 +170,8 @@ describe('resúmenes', () => {
     expect(batallon?.amount).toBe(988000 + 1586000)
     expect(batallon?.lastDate).toBe('2026-12-05')
     expect(batallon?.name).toBe('OBRA BATALLÓN')
+    expect(batallon?.pendingCount).toBe(1)
+    expect(batallon?.pendingAmount).toBe(988000)
     // Ordenados por actividad más reciente
     expect(summaries[0].lastDate).toBe('2026-12-05')
   })
@@ -181,6 +185,21 @@ describe('resúmenes', () => {
     expect(totals.balance).toBe(totals.income - totals.expenses - totals.withdrawals)
     expect(totals.hours).toBe(41.8)
     expect(totals.workCount).toBe(4)
+    expect(totals.paidIncome).toBe(1586000)
+    expect(totals.pendingIncome).toBe(1000000 + 988000 + 1750000)
+    expect(totals.paidIncome + totals.pendingIncome).toBe(totals.income)
+    expect(totals.paidCount).toBe(1)
+    expect(totals.pendingCount).toBe(3)
+  })
+
+  it('normaliza trabajos antiguos sin estado a pendientes', () => {
+    const legacy = { ...work({ id: 'legacy' }) } as Partial<Work>
+    delete legacy.status
+    expect(normalizeWorkStatus(legacy as Work).status).toBe('pending')
+    expect(normalizeWorkStatus(work({ id: 'paid', status: 'paid' })).status).toBe('paid')
+    expect(normalizeWorkStatus(work({ id: 'pending', status: 'pending' })).status).toBe('pending')
+    const broken = { ...work({ id: 'broken' }), status: 'otro' } as unknown as Work
+    expect(normalizeWorkStatus(broken).status).toBe('pending')
   })
 
   it('filtra por mes y arma el resumen mensual', () => {
@@ -243,6 +262,55 @@ describe('respaldo', () => {
     expect(() => validateBackup(badExpense)).toThrow(/monto inválido/)
   })
 
+  it('conserva estado de cobro, emisor y documentos al exportar y restaurar', () => {
+    const data = sampleData()
+    data.settings.issuer = {
+      name: 'Juan Pérez',
+      idNumber: '1.023.456.789',
+      phone: '300 123 4567',
+      paymentInfo: 'Nequi 300 123 4567',
+    }
+    data.settings.clientDocs = { 'obra batallón': '900.123.456-7' }
+    const backup = makeBackup(data, 1766000000000)
+    // El respaldo es una copia independiente.
+    backup.settings.issuer.name = 'Otro'
+    backup.settings.clientDocs['obra batallón'] = '000'
+    expect(data.settings.issuer.name).toBe('Juan Pérez')
+    expect(data.settings.clientDocs['obra batallón']).toBe('900.123.456-7')
+
+    const fresh = validateBackup(JSON.parse(JSON.stringify(makeBackup(data))))
+    expect(fresh.works.map((item) => item.status)).toEqual(['pending', 'pending', 'paid', 'pending'])
+    expect(fresh.settings.issuer).toEqual({
+      name: 'Juan Pérez',
+      idNumber: '1.023.456.789',
+      phone: '300 123 4567',
+      paymentInfo: 'Nequi 300 123 4567',
+    })
+    expect(fresh.settings.clientDocs).toEqual({ 'obra batallón': '900.123.456-7' })
+  })
+
+  it('acepta respaldos antiguos sin estado de cobro ni datos de emisor', () => {
+    const data = sampleData()
+    const backup = JSON.parse(JSON.stringify(makeBackup(data)))
+    for (const item of backup.works) delete item.status
+    delete backup.settings.issuer
+    delete backup.settings.clientDocs
+
+    const restored = validateBackup(backup)
+    expect(restored.works.every((item) => item.status === 'pending')).toBe(true)
+    expect(restored.settings.issuer).toEqual({ name: '', idNumber: '', phone: '', paymentInfo: '' })
+    expect(restored.settings.clientDocs).toEqual({})
+    expect(computeTotals(restored.works, [], []).pendingIncome).toBe(
+      restored.works.reduce((sum, item) => sum + item.amount, 0),
+    )
+  })
+
+  it('rechaza un estado de cobro dañado en el respaldo', () => {
+    const backup = JSON.parse(JSON.stringify(makeBackup(sampleData())))
+    backup.works[0].status = 'debe'
+    expect(() => validateBackup(backup)).toThrow(/estado de cobro inválido/)
+  })
+
   it('completa configuración faltante o dañada con valores por defecto', () => {
     const backup = makeBackup(sampleData())
     const partial = JSON.parse(JSON.stringify(backup))
@@ -253,5 +321,7 @@ describe('respaldo', () => {
     expect(restored.settings.clientRates).toEqual({})
     expect(restored.settings.lastRate).toBe(130000)
     expect(restored.settings.lastBackupAt).toBeNull()
+    expect(restored.settings.issuer).toEqual({ name: '', idNumber: '', phone: '', paymentInfo: '' })
+    expect(restored.settings.clientDocs).toEqual({})
   })
 })

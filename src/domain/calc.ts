@@ -14,8 +14,10 @@ import type {
   AppSettings,
   BackupFile,
   Expense,
+  InvoiceIssuer,
   Withdrawal,
   Work,
+  WorkStatus,
 } from './types'
 
 export function newId(): string {
@@ -23,6 +25,10 @@ export function newId(): string {
     return crypto.randomUUID()
   }
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export function emptyIssuer(): InvoiceIssuer {
+  return { name: '', idNumber: '', phone: '', paymentInfo: '' }
 }
 
 export function defaultSettings(): AppSettings {
@@ -33,7 +39,15 @@ export function defaultSettings(): AppSettings {
     lastRate: DEFAULT_RATES[1],
     lastExpenseCategory: DEFAULT_EXPENSE_CATEGORY,
     lastBackupAt: null,
+    issuer: emptyIssuer(),
+    clientDocs: {},
   }
+}
+
+/** Los trabajos guardados antes de existir el estado de cobro se toman como pendientes. */
+export function normalizeWorkStatus(work: Work): Work {
+  if (work.status === 'paid' || work.status === 'pending') return work
+  return { ...work, status: 'pending' }
 }
 
 export function normalizeClientName(name: string): string {
@@ -110,6 +124,8 @@ export type ClientSummary = {
   amount: number
   lastDate: string
   lastRate: number
+  pendingCount: number
+  pendingAmount: number
 }
 
 export function clientSummaries(works: Work[]): ClientSummary[] {
@@ -117,6 +133,7 @@ export function clientSummaries(works: Work[]): ClientSummary[] {
   // De más reciente a más antiguo: el primer nombre y la primera tarifa son los últimos usados.
   for (const work of sortWorksDesc(works)) {
     const key = clientKey(work.client)
+    const pending = work.status !== 'paid'
     const existing = map.get(key)
     if (!existing) {
       map.set(key, {
@@ -127,11 +144,17 @@ export function clientSummaries(works: Work[]): ClientSummary[] {
         amount: work.amount,
         lastDate: work.date,
         lastRate: work.rate,
+        pendingCount: pending ? 1 : 0,
+        pendingAmount: pending ? work.amount : 0,
       })
     } else {
       existing.works += 1
       existing.hours = round2(existing.hours + work.hours)
       existing.amount += work.amount
+      if (pending) {
+        existing.pendingCount += 1
+        existing.pendingAmount += work.amount
+      }
     }
   }
   return [...map.values()].sort(
@@ -141,11 +164,15 @@ export function clientSummaries(works: Work[]): ClientSummary[] {
 
 export type Totals = {
   income: number
+  paidIncome: number
+  pendingIncome: number
   expenses: number
   withdrawals: number
   balance: number
   hours: number
   workCount: number
+  paidCount: number
+  pendingCount: number
   expenseCount: number
   withdrawalCount: number
 }
@@ -156,10 +183,21 @@ export function computeTotals(
   withdrawals: Withdrawal[],
 ): Totals {
   let income = 0
+  let paidIncome = 0
+  let pendingIncome = 0
   let hours = 0
+  let paidCount = 0
+  let pendingCount = 0
   for (const work of works) {
     income += work.amount
     hours += work.hours
+    if (work.status === 'paid') {
+      paidIncome += work.amount
+      paidCount += 1
+    } else {
+      pendingIncome += work.amount
+      pendingCount += 1
+    }
   }
   let expenseTotal = 0
   for (const expense of expenses) expenseTotal += expense.amount
@@ -167,11 +205,15 @@ export function computeTotals(
   for (const withdrawal of withdrawals) withdrawalTotal += withdrawal.amount
   return {
     income,
+    paidIncome,
+    pendingIncome,
     expenses: expenseTotal,
     withdrawals: withdrawalTotal,
     balance: income - expenseTotal - withdrawalTotal,
     hours: round2(hours),
     workCount: works.length,
+    paidCount,
+    pendingCount,
     expenseCount: expenses.length,
     withdrawalCount: withdrawals.length,
   }
@@ -300,7 +342,26 @@ export function mergeSettings(raw: unknown): AppSettings {
       ? raw.lastBackupAt
       : null
 
-  return { machineName, rates, clientRates, lastRate, lastExpenseCategory, lastBackupAt }
+  const issuer = emptyIssuer()
+  if (isRecord(raw.issuer)) {
+    if (typeof raw.issuer.name === 'string') issuer.name = raw.issuer.name.trim().slice(0, 80)
+    if (typeof raw.issuer.idNumber === 'string') issuer.idNumber = raw.issuer.idNumber.trim().slice(0, 40)
+    if (typeof raw.issuer.phone === 'string') issuer.phone = raw.issuer.phone.trim().slice(0, 40)
+    if (typeof raw.issuer.paymentInfo === 'string') {
+      issuer.paymentInfo = raw.issuer.paymentInfo.trim().slice(0, 400)
+    }
+  }
+
+  const clientDocs: Record<string, string> = {}
+  if (isRecord(raw.clientDocs)) {
+    for (const [key, value] of Object.entries(raw.clientDocs)) {
+      if (key && typeof value === 'string' && value.trim()) {
+        clientDocs[key] = value.trim().slice(0, 60)
+      }
+    }
+  }
+
+  return { machineName, rates, clientRates, lastRate, lastExpenseCategory, lastBackupAt, issuer, clientDocs }
 }
 
 export function makeBackup(data: AppData, now = Date.now()): BackupFile {
@@ -315,6 +376,8 @@ export function makeBackup(data: AppData, now = Date.now()): BackupFile {
       ...data.settings,
       rates: [...data.settings.rates],
       clientRates: { ...data.settings.clientRates },
+      issuer: { ...data.settings.issuer },
+      clientDocs: { ...data.settings.clientDocs },
     },
   }
 }
@@ -366,6 +429,15 @@ function sanitizeWork(raw: unknown, used: Set<string>): Work {
   const createdAt = validTimestamp(raw.createdAt) ?? Date.now()
   const updatedAt = validTimestamp(raw.updatedAt) ?? createdAt
   const note = typeof raw.note === 'string' ? raw.note.trim().slice(0, 300) : ''
+  // Respaldos antiguos sin estado de cobro quedan como pendientes; un valor extraño sí es daño.
+  let status: WorkStatus
+  if (raw.status === undefined || raw.status === null) {
+    status = 'pending'
+  } else if (raw.status === 'pending' || raw.status === 'paid') {
+    status = raw.status
+  } else {
+    invalid('Hay un trabajo con un estado de cobro inválido.')
+  }
 
   const work: Work = {
     id: ensureId(raw.id, used),
@@ -376,6 +448,7 @@ function sanitizeWork(raw: unknown, used: Set<string>): Work {
     hours,
     rate,
     amount,
+    status,
     createdAt,
     updatedAt,
   }

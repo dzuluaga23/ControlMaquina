@@ -19,6 +19,7 @@ import type { Work } from '../domain/types'
 import { exportBackupFile } from '../lib/files'
 import { cn } from '../lib/cn'
 import { useToast } from '../components/toast'
+import { PaymentToggleButton } from '../components/PaymentStatus'
 import { Button, MonthPicker, StatCard } from '../components/ui'
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
@@ -120,6 +121,27 @@ export function Home({
             <MiniStat label="Horas" value={formatHours(allTotals.hours)} dot="bg-info" />
           </div>
 
+          <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl border border-brand/20 bg-brand/[0.06] px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.13em] text-brand-soft/80">
+                Por cobrar
+              </p>
+              <p className="mt-0.5 text-[11px] leading-snug text-muted">
+                {allTotals.pendingCount > 0
+                  ? `${allTotals.pendingCount} trabajo${allTotals.pendingCount === 1 ? '' : 's'} pendiente${allTotals.pendingCount === 1 ? '' : 's'}`
+                  : 'Todo cobrado'}
+              </p>
+            </div>
+            <p
+              className={cn(
+                'num shrink-0 text-[15px] font-bold',
+                allTotals.pendingCount > 0 ? 'text-brand-soft' : 'text-mint',
+              )}
+            >
+              {formatCOP(allTotals.pendingIncome)}
+            </p>
+          </div>
+
           {lastWork ? (
             <p className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-line/70 pt-3 text-[11.5px] text-muted">
               <Gauge size={13} className="shrink-0 text-brand" />
@@ -191,6 +213,21 @@ export function Home({
             ? 'Sin trabajos en este mes.'
             : `${weekCount} trabajo${weekCount === 1 ? '' : 's'} · ${formatHours(monthTotals.hours)}`}
         </p>
+        {weekCount > 0 ? (
+          <p className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-brand/15 bg-brand/[0.05] px-2.5 py-1.5 text-[11.5px]">
+            <span className="text-muted">
+              Por cobrar este mes ({monthTotals.pendingCount})
+            </span>
+            <span
+              className={cn(
+                'num font-semibold',
+                monthTotals.pendingCount > 0 ? 'text-brand-soft' : 'text-mint',
+              )}
+            >
+              {formatCOP(monthTotals.pendingIncome)}
+            </span>
+          </p>
+        ) : null}
       </section>
 
       <section className="card overflow-hidden">
@@ -214,22 +251,26 @@ export function Home({
         ) : (
           <ul className="divide-y divide-line/70">
             {recentWorks.map((work) => (
-              <li key={work.id}>
+              <li
+                key={work.id}
+                className="relative flex items-center gap-3 px-4 py-3 transition hover:bg-white/[0.03] active:bg-white/[0.05]"
+              >
                 <button
                   type="button"
                   onClick={() => onEditWork(work)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-white/[0.03] active:bg-white/[0.05]"
+                  className="min-w-0 flex-1 text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate text-[14px] font-semibold">{work.client}</p>
-                    <p className="num mt-0.5 text-[11.5px] text-muted">
-                      {formatDateShort(work.date)} · {formatHours(work.hours)} · {formatCOP(work.rate)}/h
-                    </p>
-                  </div>
-                  <p className="num shrink-0 text-[14px] font-semibold text-brand-soft">
-                    {formatCOP(work.amount)}
+                  <p className="truncate text-[14px] font-semibold">{work.client}</p>
+                  <p className="num mt-0.5 text-[11.5px] text-muted">
+                    {formatDateShort(work.date)} · {formatHours(work.hours)} · {formatCOP(work.rate)}/h
                   </p>
                 </button>
+                <div className="relative z-10 flex shrink-0 flex-col items-end gap-1.5">
+                  <p className="num pointer-events-none text-[14px] font-semibold text-brand-soft">
+                    {formatCOP(work.amount)}
+                  </p>
+                  <PaymentToggleButton work={work} />
+                </div>
               </li>
             ))}
           </ul>

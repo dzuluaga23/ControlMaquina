@@ -8,24 +8,35 @@ y separa los **gastos** de los **retiros o pagos**.
 
 ## Qué hace
 
-- **Trabajos**: cliente u obra, fecha editable, odómetro inicial y final, tarifa por hora y nota.
-  Las horas se calculan con `final − inicial` y el total con `horas × tarifa` (redondeado a pesos).
+- **Trabajos**: cliente u obra, fecha editable, odómetro inicial y final, tarifa por hora, estado
+  de cobro y nota. Las horas se calculan con `final − inicial` y el total con `horas × tarifa`
+  (redondeado a pesos).
+- **Pendiente / Pagado**: cada trabajo se puede marcar como **Pendiente** o **Pagado** con un
+  toque desde la lista (Inicio o Trabajos) o desde el editor. Al crear un trabajo queda pendiente.
+  El estado no cambia el capital; sirve para saber cuánto falta por cobrar.
 - **Tarifas por hora**: dos tarifas configurables (por defecto **$125.000** y **$130.000**).
   Se elige una en cada trabajo y la app recuerda la última tarifa usada con cada cliente.
 - **Fecha flexible**: cada trabajo, gasto o retiro tiene su fecha. Si se te pasó un día, lo
   registras después con la fecha real; el odómetro inicial se propone con el último trabajo
   anterior a esa fecha y lo puedes cambiar.
 - **Mismo cliente en varios días**: un cliente u obra puede tener todos los trabajos que quieras.
-  Se agrupan automáticamente en **Clientes** (trabajos, horas, total y última tarifa).
+  Se agrupan automáticamente en **Clientes** (trabajos, horas, total, por cobrar y última tarifa).
 - **Gastos**: combustible, operador, mantenimiento, repuestos, lavada, almacén y otros, con
   categoría, monto, detalle y fecha. Se pueden filtrar por mes.
 - **Retiros / pagos**: plata que sale para socios o trabajadores (Papá, Juan, adelantos, etc.).
   Van aparte de los gastos de la máquina y se restan del capital por separado.
-- **Inicio**: capital de la máquina (`ingresos − gastos − retiros`), resumen del mes, últimos
-  trabajos y recordatorio de respaldo.
-- **Reportes**: totales del mes por cliente y por categoría de gasto.
+- **Inicio**: capital de la máquina (`ingresos − gastos − retiros`), resumen del mes, valor
+  **por cobrar**, últimos trabajos y recordatorio de respaldo.
+- **Cuenta de cobro en PDF**: desde **Clientes**, toca **Cuenta de cobro** en un cliente para
+  generar un PDF con los trabajos que elijas (por defecto vienen marcados los pendientes). Incluye
+  número, fecha, documento del cliente, datos del emisor (nombre, CC/NIT, teléfono y datos de
+  pago), observaciones y firmas. El emisor y el documento de cada cliente se recuerdan en el
+  dispositivo para la próxima vez. El PDF se comparte o se descarga según el celular.
+- **Reportes**: totales del mes por cliente y por categoría de gasto, con **Recaudado** y
+  **Por cobrar**.
 - **Excel**: exporta el mes o todo el historial a un archivo `.xlsx` con hojas **Resumen,
-  Ingresos, Gastos, Retiros y Clientes**.
+  Ingresos, Gastos, Retiros y Clientes**. Incluye estado de cobro (columna **Estado**) y valor
+  **Por cobrar** por cliente.
 - **Respaldos**: descarga todo en un archivo `.json` y restáuralo cuando cambies de teléfono o
   borres los datos del navegador.
 - **Sin internet**: la app queda instalada y funciona sin conexión.
@@ -56,6 +67,9 @@ La primera vez necesita internet para cargar; después abre y funciona sin conex
 - Horas: `redondear2(odómetro final − odómetro inicial)`, con coma decimal (`110,1` → `117,7` = `7,6 h`).
 - Total del trabajo: `redondear(horas × tarifa por hora)`.
 - Capital de la máquina: `ingresos − gastos − retiros`.
+- **Recaudado**: suma de trabajos marcados como **Pagado**. **Por cobrar**: suma de trabajos
+  **Pendientes**. Ambos suman los ingresos; la cuenta de cobro incluye los trabajos que elijas.
+- Los respaldos antiguos (sin estado de cobro) se restauran con los trabajos como pendientes.
 - Se aceptan odómetros con hasta dos decimales. La app avisa si un trabajo pasa de 24 horas en un
   día o si el odómetro inicial es menor que el final del trabajo anterior.
 
@@ -90,4 +104,5 @@ https://dzuluaga23.github.io/ControlMaquina/.
 ## Tecnología
 
 React 19, TypeScript, Vite 8, Tailwind CSS v4, `vite-plugin-pwa` (Workbox), Dexie (IndexedDB),
-ExcelJS y lucide-react. Sin backend.
+ExcelJS, jsPDF (carga diferida para la cuenta de cobro) y lucide-react. `pdfjs-dist` se usa solo
+en las pruebas para verificar el texto del PDF. Sin backend.

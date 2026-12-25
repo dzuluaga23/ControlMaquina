@@ -28,7 +28,7 @@ function downloadBlob(blob: Blob, filename: string) {
  * En la app instalada del celular abre el menú de compartir (Drive, WhatsApp, Archivos…).
  * En el navegador normal descarga el archivo. Si compartir falla, descarga.
  */
-async function saveFile(blob: Blob, filename: string, title: string): Promise<SaveResult> {
+export async function saveFile(blob: Blob, filename: string, title: string): Promise<SaveResult> {
   if (isStandalone() && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
     try {
       const file = new File([blob], filename, { type: blob.type })

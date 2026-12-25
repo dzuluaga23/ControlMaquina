@@ -9,8 +9,8 @@ import {
   type ReactNode,
 } from 'react'
 import { DEFAULT_EXPENSE_CATEGORY, DEFAULT_RATES } from '../domain/constants'
-import { clientKey, defaultSettings, mergeSettings } from '../domain/calc'
-import type { AppData, AppSettings, BackupFile, Expense, Withdrawal, Work } from '../domain/types'
+import { clientKey, defaultSettings, mergeSettings, normalizeWorkStatus } from '../domain/calc'
+import type { AppData, AppSettings, BackupFile, Expense, Withdrawal, Work, WorkStatus } from '../domain/types'
 import { db } from './db'
 
 const SETTINGS_KEY = 'app'
@@ -30,6 +30,7 @@ type AppContextValue = {
   loadError: string | null
   data: AppData
   saveWork: (work: Work) => Promise<void>
+  setWorkStatus: (id: string, status: WorkStatus) => Promise<void>
   deleteWork: (id: string) => Promise<void>
   saveExpense: (expense: Expense) => Promise<void>
   deleteExpense: (id: string) => Promise<void>
@@ -65,7 +66,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ])
         if (cancelled) return
         apply({
-          works,
+          works: works.map(normalizeWorkStatus),
           expenses,
           withdrawals,
           settings: mergeSettings(settingsRecord?.value),
@@ -111,6 +112,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...latest,
         works: upsert(latest.works, work),
         settings: { ...latest.settings, ...nextSettings },
+      })
+    },
+    [apply],
+  )
+
+  const setWorkStatus = useCallback(
+    async (id: string, status: WorkStatus) => {
+      const latest = dataRef.current
+      const existing = latest.works.find((work) => work.id === id)
+      if (!existing) return
+      if (existing.status === status) return
+      const updated: Work = { ...existing, status, updatedAt: Date.now() }
+      await db.works.put(updated)
+      const current = dataRef.current
+      apply({
+        ...current,
+        works: current.works.map((work) => (work.id === id ? updated : work)),
       })
     },
     [apply],
@@ -196,7 +214,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await db.settings.put({ key: SETTINGS_KEY, value: settings })
       })
       apply({
-        works: backup.works,
+        works: backup.works.map(normalizeWorkStatus),
         expenses: backup.expenses,
         withdrawals: backup.withdrawals,
         settings,
@@ -210,6 +228,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nextSettings: AppSettings = {
       ...latest.settings,
       clientRates: {},
+      clientDocs: {},
       lastRate: latest.settings.rates[1] ?? latest.settings.rates[0] ?? DEFAULT_RATES[1],
       lastExpenseCategory: DEFAULT_EXPENSE_CATEGORY,
     }
@@ -228,6 +247,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       loadError,
       data,
       saveWork,
+      setWorkStatus,
       deleteWork,
       saveExpense,
       deleteExpense,
@@ -242,6 +262,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       loadError,
       data,
       saveWork,
+      setWorkStatus,
       deleteWork,
       saveExpense,
       deleteExpense,
